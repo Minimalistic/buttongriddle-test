@@ -9,7 +9,7 @@
 // pages close (browser lifecycle — a waiting worker can't be held past that).
 // Either way it never swaps out from under a running session.
 const CACHE_PREFIX = 'buttongriddle-';
-const CACHE = 'buttongriddle-v29'; // plain literal: tools/publish-web.mjs parses it
+const CACHE = 'buttongriddle-v30'; // plain literal: tools/publish-web.mjs parses it
 
 const SHELL = [
   '.',
