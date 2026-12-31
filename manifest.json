@@ -1,7 +1,7 @@
 {
   "name": "ButtonGriddle",
   "short_name": "Griddle",
-  "description": "Visual choice boards for everyday participation: tap photo buttons to choose and speak. Works fully offline.",
+  "description": "Visual choice boards for everyday participation: tap photo buttons to choose and speak. Boards work fully offline; some tablet voices may use the internet.",
   "start_url": ".",
   "scope": ".",
   "display": "standalone",

@@ -7,7 +7,7 @@ export const SCHEMA_VERSION = 4;
 // version is the tablet on?" in field-test bug reports. Semver, bumped
 // deliberately; unrelated to SCHEMA_VERSION (data shape) or the service
 // worker CACHE string (cache-bust counter).
-export const APP_VERSION = '0.11.4';
+export const APP_VERSION = '0.11.5';
 
 // Soft, high-contrast-with-dark-text swatches. No enforced semantics, but
 // starter content follows AAC convention where one exists (yes=green, no=red).

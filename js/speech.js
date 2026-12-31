@@ -3,6 +3,10 @@
 // overlapping utterances must be cancelled, never queued.
 // v4: also plays recorded clips. One rule across both: starting any sound
 // stops whatever is playing (TTS or recording), so taps never pile up.
+// Which voice may speak is decided in voices.js. This file always names it,
+// and stays silent when there is none, because an unnamed voice is the
+// browser's pick and may run online.
+import { chooseVoice, saidYes } from './voices.js';
 
 let voices = [];
 const listeners = new Set();
@@ -28,8 +32,9 @@ export function onVoices(fn) {
   if (voices.length) fn(voices);
 }
 
-export function getVoiceList() {
-  return voices;
+// { voice, automatic, ask }: see chooseVoice()
+export function voiceFor(settings) {
+  return chooseVoice(voices, settings.voiceURI, { language: navigator.language, saidYes });
 }
 
 export function speak(text, settings) {
@@ -38,7 +43,7 @@ export function speak(text, settings) {
 }
 
 // Play a recording; if the device can't play it (say, a WebM clip on an
-// iPad), fall back to TTS of `text` instead of failing silently.
+// iPad), fall back to TTS of `text`, if there is a voice that may speak.
 export function playClip(url, text, settings) {
   stopSpeech();
   playOnce(url, text, settings);
@@ -82,10 +87,12 @@ export function stopSpeech() {
 function sayOnce(text, settings) {
   return new Promise((resolve) => {
     if (!('speechSynthesis' in window) || !text) return resolve();
+    const { voice } = voiceFor(settings);
+    if (!voice) return resolve();
     const current = new SpeechSynthesisUtterance(text);
     utterance = current;
-    const voice = settings.voiceURI && voices.find((v) => v.voiceURI === settings.voiceURI);
-    if (voice) current.voice = voice;
+    current.voice = voice;
+    current.lang = voice.lang; // Android picks its voice by language alone
     current.rate = settings.speechRate ?? 1;
     const timeout = setTimeout(finish, Math.max(5000, text.length * 200));
     function finish() {

@@ -3,7 +3,8 @@
 // no alert/confirm/prompt anywhere.
 import { PALETTE, BUTTON_LIBRARY, APP_VERSION, newButton, newBoard, defaultConfig, migrate, fitSlot } from './schema.js';
 import * as db from './db.js';
-import { speak, playClip, stopSpeech, onVoices } from './speech.js';
+import { speak, playClip, stopSpeech, onVoices, voiceFor } from './speech.js';
+import { voiceKind, voiceMark, voiceChoices, explainList, saidYes, saidKeep, saveAnswer, forgetOtherYeses } from './voices.js';
 import { startRecording, MicUnavailableError, MAX_RECORDING_MS } from './recorder.js';
 import { exportBoard, parsePackageFile } from './backup.js';
 
@@ -181,8 +182,11 @@ export function initEdit(app) {
     await db.pushSnapshot(app.getConfig(), reason);
     const config = migrate(structuredClone(nextConfig));
     config.settings.pinHash = pinHash;
+    forgetOtherYeses(config.settings.voiceURI);
     await app.setConfig(config);
     await db.gcImages();
+    syncSettingsPanel(); // Settings stays open behind a reset, restore or import
+    askAboutVoice(); // the new setup may name a voice nobody here has agreed to
   }
 
   // ----- button editor -----
@@ -301,7 +305,8 @@ export function initEdit(app) {
     const text = $('editor-spoken').value || $('editor-label').value;
     const url = currentRecordingURL();
     if (url) playClip(url, text, app.getConfig().settings);
-    else speak(text, app.getConfig().settings);
+    else if (voiceFor(app.getConfig().settings).voice) speak(text, app.getConfig().settings);
+    else $('editor-recording-status').textContent = 'No voice is on. Record your own here, or choose one in Settings.';
   });
 
   // ----- recorded voice -----
@@ -602,14 +607,93 @@ export function initEdit(app) {
   const holdEl = $('set-hold');
   const debounceEl = $('set-debounce');
 
+  let voiceList = [];
+  let askingAboutVoice = false;
   onVoices((voices) => {
+    voiceList = voices;
     const select = $('set-voice');
-    const current = app.getConfig().settings.voiceURI;
     select.textContent = '';
-    select.appendChild(new Option('Device default', ''));
+    select.appendChild(new Option('', ''));
     for (const voice of voices) {
-      select.appendChild(new Option(`${voice.name} (${voice.lang})`, voice.voiceURI, false, voice.voiceURI === current));
+      select.appendChild(new Option(`${voice.name} (${voice.lang})${voiceMark(voice)}`, voice.voiceURI));
     }
+    syncVoice();
+    askAboutVoice();
+  });
+
+  // Shows the voice that really speaks, which isn't always the saved one: a
+  // backup can name a voice this tablet lacks, or one nobody here agreed to.
+  function syncVoice() {
+    const { voiceURI } = app.getConfig().settings;
+    const { voice, automatic } = voiceFor(app.getConfig().settings);
+    const select = $('set-voice');
+    if (select.options.length) select.options[0].text = automatic ? 'Automatic (stays on this tablet)' : 'No voice, recordings only';
+    select.value = voice && voice.voiceURI === voiceURI ? voiceURI : '';
+    const note = $('set-voice-note');
+    const silent = voiceList.length
+      ? 'Only recorded buttons make sound. Choose a voice, or record your own.'
+      : 'This tablet has no voices, so only recorded buttons make sound.';
+    note.textContent = [voice ? '' : silent, explainList(voiceList)].filter(Boolean).join(' ');
+    note.hidden = !note.textContent;
+  }
+
+  // Explains a voice that may use the internet. Closing it any way but
+  // "Use this voice" keeps the words on the tablet.
+  async function agreeToVoice(voice, { needsPasscode = false } = {}) {
+    const { use, keepLabel, keep } = voiceChoices(voice, voiceFor(app.getConfig().settings).voice);
+    $('voice-use').textContent = use;
+    $('voice-keep').textContent = keep;
+    $('voice-keep-label').textContent = keepLabel;
+    $('voice-keep-btn').textContent = keepLabel;
+    while (await showDialog($('dlg-voice')) === 'ok') {
+      // Backing out of the passcode returns to the question, so nobody
+      // answers for the caregiver by accident.
+      if (needsPasscode && app.getConfig().settings.pinHash && !await requirePin()) continue;
+      saveAnswer(voice.voiceURI, true);
+      return true;
+    }
+    saveAnswer(voice.voiceURI, false);
+    return false;
+  }
+
+  // Only when there is nothing else to speak with, and not after a Keep. A
+  // yes doesn't settle it: a reset forgets the voice, so it asks again.
+  async function askAboutVoice() {
+    if (askingAboutVoice) return;
+    const { ask } = voiceFor(app.getConfig().settings);
+    if (!ask || saidKeep(ask.voiceURI)) return;
+    const open = document.querySelector('dialog[open]');
+    if (open) {
+      open.addEventListener('close', askAboutVoice, { once: true });
+      return;
+    }
+    askingAboutVoice = true;
+    try {
+      if (await agreeToVoice(ask, { needsPasscode: true })) {
+        app.getConfig().settings.voiceURI = ask.voiceURI;
+        forgetOtherYeses(ask.voiceURI);
+        await app.save();
+      }
+    } finally {
+      askingAboutVoice = false;
+    }
+    syncVoice();
+  }
+
+  $('set-voice').addEventListener('change', async () => {
+    const { settings } = app.getConfig();
+    const picked = voiceList.find((voice) => voice.voiceURI === $('set-voice').value);
+    if (picked && voiceKind(picked) !== 'tablet' && !saidYes(picked.voiceURI) && !await agreeToVoice(picked)) {
+      syncVoice();
+      return;
+    }
+    settings.voiceURI = picked?.voiceURI ?? null;
+    forgetOtherYeses(settings.voiceURI);
+    // "No voice" is an answer too: don't ask again at the next start.
+    const { ask } = voiceFor(settings);
+    if (ask) saveAnswer(ask.voiceURI, false);
+    await app.save();
+    syncVoice();
   });
 
   function syncSettingsPanel() {
@@ -623,7 +707,7 @@ export function initEdit(app) {
     }
     $('set-strip').checked = settings.sentenceStrip;
     $('set-check').checked = settings.checkScreen;
-    $('set-voice').value = settings.voiceURI ?? '';
+    syncVoice();
     rateEl.value = settings.speechRate;
     holdEl.value = settings.holdMs;
     debounceEl.value = settings.debounceMs;
@@ -692,7 +776,6 @@ export function initEdit(app) {
   $('set-rows').addEventListener('change', applyBoardSetting((b) => { b.gridRows = clamp($('set-rows').value, 1, 8); }));
   $('set-strip').addEventListener('change', applySetting((s) => { s.sentenceStrip = $('set-strip').checked; }));
   $('set-check').addEventListener('change', applySetting((s) => { s.checkScreen = $('set-check').checked; }));
-  $('set-voice').addEventListener('change', applySetting((s) => { s.voiceURI = $('set-voice').value || null; }));
   rateEl.addEventListener('change', applySetting((s) => { s.speechRate = Number(rateEl.value); }));
   holdEl.addEventListener('change', applySetting((s) => { s.holdMs = Number(holdEl.value); }));
   debounceEl.addEventListener('change', applySetting((s) => { s.debounceMs = Number(debounceEl.value); }));

@@ -134,8 +134,9 @@
       <label class="row"><input type="checkbox" id="set-check"> Yes / No / Not sure check button</label>
       <label class="row"><input type="checkbox" id="set-strip"> Sentence strip</label>
       <label class="row">Voice
-        <select id="set-voice"><option value="">Device default</option></select>
+        <select id="set-voice" aria-describedby="set-voice-note"><option value="">No voice, recordings only</option></select>
       </label>
+      <p id="set-voice-note" class="dlg-hint" hidden></p>
       <label class="row">Speech speed <span id="set-rate-value"></span>
         <input type="range" id="set-rate" min="0.5" max="2" step="0.1">
       </label>
@@ -219,6 +220,20 @@
       <div class="dlg-actions">
         <button value="cancel" formnovalidate>Cancel</button>
         <button value="ok" id="passphrase-ok" class="primary"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-voice" aria-labelledby="voice-title" aria-describedby="voice-choices">
+    <form method="dialog">
+      <h2 id="voice-title">Use this voice?</h2>
+      <div id="voice-choices">
+        <p><strong>Use this voice:</strong> <span id="voice-use"></span></p>
+        <p><strong><span id="voice-keep-label"></span>:</strong> <span id="voice-keep"></span></p>
+      </div>
+      <div class="dlg-actions">
+        <button value="ok">Use this voice</button>
+        <button value="cancel" id="voice-keep-btn" class="primary" autofocus></button>
       </div>
     </form>
   </dialog>
